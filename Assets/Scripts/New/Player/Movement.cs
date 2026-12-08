@@ -78,6 +78,12 @@ public class PlayerMovement : MonoBehaviour
     public float attackBufferTime = 0.2f;
     private float attackBufferCounter = 0f;
     private float attackFacingDirection;
+    private Vector2 bufferedAttackDirection;
+    private Vector2 currentAttackDirection;
+
+    [Header("Down Attack Bounce")]
+    [Min(0f)] public float downAttackBounceForce = 12f;
+    private bool hasBouncedDuringAttack;
 
     private SpriteRenderer sr;
 
@@ -254,9 +260,19 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
         anim.SetBool("IsDashing", isDashing);
 
         // Atak
-        if (Input.GetButtonDown("Attack"))
+        if (Input.GetMouseButtonDown(0) || Input.GetButtonDown("Attack"))
         {
             attackBufferCounter = attackBufferTime;
+            bufferedAttackDirection = Vector2.right * (sr.flipX ? -1f : 1f);
+
+            // Ataki pionowe są dostępne podczas skoku i spadania.
+            if (!isGrounded)
+            {
+                if (Input.GetKey(KeyCode.W))
+                    bufferedAttackDirection = Vector2.up;
+                else if (Input.GetKey(KeyCode.S))
+                    bufferedAttackDirection = Vector2.down;
+            }
         }
 
         // zmniejszanie bufora
@@ -444,7 +460,15 @@ if (isChargingAttack)
     if (isAttacking) return;
 
     isAttacking = true;
+    hasBouncedDuringAttack = false;
     attackFacingDirection = sr.flipX ? -1f : 1f;
+    currentAttackDirection = bufferedAttackDirection;
+
+    // Jeśli gracz wylądował podczas oczekiwania w buforze, atakuje w bok.
+    if (isGrounded || currentAttackDirection == Vector2.zero)
+        currentAttackDirection = Vector2.right * attackFacingDirection;
+    else if (currentAttackDirection.x != 0f)
+        attackFacingDirection = currentAttackDirection.x;
 
     int randomAttack = Random.Range(1, 3);
 
@@ -466,6 +490,33 @@ if (isChargingAttack)
             break;
     }
 }
+
+    public Vector2 GetAttackDirection()
+    {
+        if (isAttacking)
+            return currentAttackDirection;
+
+        return Vector2.right * (sr != null && sr.flipX ? -1f : 1f);
+    }
+
+    public void BounceAfterDownAttack()
+    {
+        if (!isAttacking || currentAttackDirection.y >= 0f
+            || isGrounded || isDashing || hasBouncedDuringAttack || rb == null)
+            return;
+
+        hasBouncedDuringAttack = true;
+
+        // Zastępuje prędkość spadania odbiciem, zachowując ruch w poziomie.
+        rb.linearVelocity = new Vector2(rb.linearVelocity.x, downAttackBounceForce);
+
+        // Odbicie nie wymaga trzymania przycisku skoku.
+        jumpHoldTimer = minHoldTime;
+        jumpButtonHeld = false;
+        jumpBufferCounter = 0f;
+        coyoteTimeCounter = 0f;
+        jumpPerformed = true;
+    }
 
     public void OnAttackEnd()
     {

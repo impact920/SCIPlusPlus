@@ -348,6 +348,7 @@ MonoBehaviour:
   positionRecordInterval: 0.2
   attackMoveSpeedMultiplier: 0.6
   attackBufferTime: 0.35
+  downAttackBounceForce: 7
   sfxSource: {fileID: 8453107219906879981}
   footstepSource: {fileID: -5939602248056557068}
   jumpSound: {fileID: 8300000, guid: 8bccb109de52d490baf9c5302978ea14, type: 3}

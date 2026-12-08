@@ -79,17 +79,24 @@ public class PlayerHealth : MonoBehaviour
 {
     CameraShake.Instance?.ShakeFromDamage(attackDamage);
 
-    float direction = spriteRenderer.flipX ? -1f : 1f;
+    Vector2 attackDirection = playerMovement != null
+        ? playerMovement.GetAttackDirection()
+        : Vector2.right * (spriteRenderer.flipX ? -1f : 1f);
 
-    Vector2 capsuleCenter = (Vector2)transform.position + new Vector2(direction * (Reach / 2), 0f);
-    Vector2 capsuleSize = new Vector2(Reach, 1f);
+    bool isVerticalAttack = attackDirection.y != 0f;
+    Vector2 capsuleCenter = (Vector2)transform.position + attackDirection * (Reach / 2f);
+    Vector2 capsuleSize = isVerticalAttack
+        ? new Vector2(1f, Reach)
+        : new Vector2(Reach, 1f);
 
     Collider2D[] hitEnemies = Physics2D.OverlapCapsuleAll(
         capsuleCenter,
         capsuleSize,
-        CapsuleDirection2D.Horizontal,
+        isVerticalAttack ? CapsuleDirection2D.Vertical : CapsuleDirection2D.Horizontal,
         0f
     );
+
+    bool hitEnemy = false;
 
     foreach (var enemyCollider in hitEnemies)
     {
@@ -98,9 +105,10 @@ public class PlayerHealth : MonoBehaviour
         {
             Vector2 toEnemy = enemy.transform.position - transform.position;
 
-            if (Mathf.Sign(toEnemy.x) == direction)
+            if (Vector2.Dot(toEnemy, attackDirection) > 0f)
             {
                 enemy.TakeDamage(attackDamage);
+                hitEnemy = true;
 
                 Rigidbody2D enemyRb = enemy.GetComponent<Rigidbody2D>();
                 if (enemyRb != null)
@@ -111,6 +119,10 @@ public class PlayerHealth : MonoBehaviour
             }
         }
     }
+
+    // Jedno odbicie na atak, nawet przy trafieniu kilku przeciwników.
+    if (hitEnemy && attackDirection.y < 0f && playerMovement != null)
+        playerMovement.BounceAfterDownAttack();
 }
 
 
@@ -225,10 +237,20 @@ public class PlayerHealth : MonoBehaviour
 {
     Gizmos.color = Color.yellow;
 
-    float direction = transform.localScale.x >= 0 ? 1f : -1f;
+    PlayerMovement movement = playerMovement != null
+        ? playerMovement
+        : GetComponent<PlayerMovement>();
+    SpriteRenderer renderer = spriteRenderer != null
+        ? spriteRenderer
+        : GetComponent<SpriteRenderer>();
+    Vector2 attackDirection = Application.isPlaying && movement != null
+        ? movement.GetAttackDirection()
+        : Vector2.right * (renderer != null && renderer.flipX ? -1f : 1f);
 
-    Vector2 capsuleCenter = (Vector2)transform.position + new Vector2(direction * (Reach / 2), 0f);
-    Vector2 capsuleSize = new Vector2(Reach, 1f);
+    Vector2 capsuleCenter = (Vector2)transform.position + attackDirection * (Reach / 2f);
+    Vector2 capsuleSize = attackDirection.y != 0f
+        ? new Vector2(1f, Reach)
+        : new Vector2(Reach, 1f);
 
     Gizmos.DrawWireCube(capsuleCenter, capsuleSize);
 }
