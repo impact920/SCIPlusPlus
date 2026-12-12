@@ -53,6 +53,9 @@ TagManager:
   - name: Lava_Flowing
     uniqueID: 3723097327
     locked: 0
+  - name: Water
+    uniqueID: 4227587425
+    locked: 0
   - name: Ground
     uniqueID: 1258844705
     locked: 0

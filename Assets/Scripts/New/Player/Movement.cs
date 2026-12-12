@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -51,6 +52,8 @@ public class PlayerMovement : MonoBehaviour
     private bool ghostActive;
     private bool canUseGhost = true;
     private GameObject activeGhost;
+    private PlayerGhost activeGhostMovement;
+    private float normalGravityScale;
 
     [Header("Revind Ghost (F)")]
     public GameObject staticGhostPrefab;
@@ -149,9 +152,56 @@ private bool canUseChargedAttack = true;
 
 private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
 
+    // Wspólne nazwy przycisków Gamepad działają niezależnie od ich oznaczeń.
+    private InputActionMap gamepadControls;
+    private InputAction gamepadMove;
+    private InputAction gamepadJump;
+    private InputAction gamepadDash;
+    private InputAction gamepadAttack;
+    private InputAction gamepadChargedAttack;
+    private InputAction gamepadGhost;
+    private InputAction gamepadRewind;
+    private Vector2 gamepadMoveInput;
+
+    private void OnEnable()
+    {
+        if (gamepadControls == null)
+        {
+            gamepadControls = new InputActionMap("PlayerGamepad");
+            gamepadMove = gamepadControls.AddAction("Move", InputActionType.Value);
+            gamepadMove.AddBinding("<Gamepad>/leftStick");
+            gamepadMove.AddBinding("<Gamepad>/dpad");
+            gamepadJump = gamepadControls.AddAction("Jump", InputActionType.Button,
+                "<Gamepad>/buttonSouth");
+            gamepadDash = gamepadControls.AddAction("Dash", InputActionType.Button,
+                "<Gamepad>/buttonNorth");
+            gamepadAttack = gamepadControls.AddAction("Attack", InputActionType.Button,
+                "<Gamepad>/buttonWest");
+            gamepadChargedAttack = gamepadControls.AddAction("ChargedAttack", InputActionType.Button,
+                "<Gamepad>/rightTrigger");
+            gamepadGhost = gamepadControls.AddAction("Ghost", InputActionType.Button,
+                "<Gamepad>/leftShoulder");
+            gamepadRewind = gamepadControls.AddAction("Rewind", InputActionType.Button,
+                "<Gamepad>/rightShoulder");
+        }
+
+        gamepadControls.Enable();
+    }
+
+    private void OnDisable()
+    {
+        gamepadControls?.Disable();
+    }
+
+    private void OnDestroy()
+    {
+        gamepadControls?.Dispose();
+    }
+
     private void Start()
     {
         rb = GetComponent<Rigidbody2D>();
+        normalGravityScale = rb.gravityScale;
         anim = GetComponent<Animator>();
         sr = GetComponent<SpriteRenderer>();
 
@@ -166,7 +216,11 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
 
     private void Update()
     {
-        moveInput = Input.GetAxisRaw("Horizontal");
+        gamepadMoveInput = gamepadMove.ReadValue<Vector2>();
+        float keyboardMoveInput = Input.GetAxisRaw("Horizontal");
+        moveInput = Mathf.Abs(keyboardMoveInput) >= Mathf.Abs(gamepadMoveInput.x)
+            ? keyboardMoveInput
+            : gamepadMoveInput.x;
 
         // Rejestrowanie pozycji dla cofania
         recordTimer += Time.deltaTime;
@@ -192,13 +246,14 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
             coyoteTimeCounter -= Time.deltaTime;
 
         // jump buffer
-        if (Input.GetButtonDown("Jump"))
+        if (Input.GetButtonDown("Jump") || gamepadJump.WasPressedThisFrame())
         {
             jumpBufferCounter = jumpBufferTime;
             jumpButtonHeld = true;
             jumpHoldTimer = 0f;
         }
-        else if (Input.GetButtonUp("Jump"))
+        else if ((Input.GetButtonUp("Jump") || gamepadJump.WasReleasedThisFrame())
+            && !Input.GetButton("Jump") && !gamepadJump.IsPressed())
         {
             jumpButtonHeld = false;
         }
@@ -216,19 +271,19 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
         }
 
         // DASH
-        if (Input.GetButtonDown("Dash") && canDash)
+        if ((Input.GetButtonDown("Dash") || gamepadDash.WasPressedThisFrame()) && canDash)
         {
             StartCoroutine(Dash());
         }
 
         // GHOST TELEPORT Q
-        if (Input.GetButtonDown("Teleport Ghost") && canUseGhost && !abilityInUse)
+        if ((Input.GetButtonDown("Teleport Ghost") || gamepadGhost.WasPressedThisFrame()) && canUseGhost && !abilityInUse)
         {
             StartCoroutine(SpawnGhost());
         }
 
         // STATIC GHOST F
-        if (Input.GetButtonDown("Static Ghost") && canUseStaticGhost && !abilityInUse)
+        if ((Input.GetButtonDown("Static Ghost") || gamepadRewind.WasPressedThisFrame()) && canUseStaticGhost && !abilityInUse)
         {
             StartCoroutine(SpawnStaticGhostAndRewind());
         }
@@ -238,6 +293,10 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
         {
             rb.linearVelocity += Vector2.up * Physics2D.gravity.y * (lowJumpMultiplier - 1) * Time.deltaTime;
         }
+
+        // Ta sama obsługa krótkiego skoku, w tej samej klatce, dla ducha.
+        if (activeGhostMovement != null)
+            activeGhostMovement.ApplyJumpControl(jumpButtonHeld, jumpHoldTimer);
 
         // Obracanie gracza
         if (!isAttacking)
@@ -260,7 +319,8 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
         anim.SetBool("IsDashing", isDashing);
 
         // Atak
-        if (Input.GetMouseButtonDown(0) || Input.GetButtonDown("Attack"))
+        if (Input.GetMouseButtonDown(0) || Input.GetButtonDown("Attack")
+            || gamepadAttack.WasPressedThisFrame())
         {
             attackBufferCounter = attackBufferTime;
             bufferedAttackDirection = Vector2.right * (sr.flipX ? -1f : 1f);
@@ -268,9 +328,9 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
             // Ataki pionowe są dostępne podczas skoku i spadania.
             if (!isGrounded)
             {
-                if (Input.GetKey(KeyCode.W))
+                if (Input.GetKey(KeyCode.W) || gamepadMoveInput.y > 0.5f)
                     bufferedAttackDirection = Vector2.up;
-                else if (Input.GetKey(KeyCode.S))
+                else if (Input.GetKey(KeyCode.S) || gamepadMoveInput.y < -0.5f)
                     bufferedAttackDirection = Vector2.down;
             }
         }
@@ -301,7 +361,7 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
         }
 
         // ŁADOWANIE ATAKU PPM
-if (Input.GetButtonDown("Charged Attack")
+if ((Input.GetButtonDown("Charged Attack") || gamepadChargedAttack.WasPressedThisFrame())
     && !isChargingAttack
     && !isDashing
     && canUseChargedAttack)
@@ -309,15 +369,31 @@ if (Input.GetButtonDown("Charged Attack")
     StartChargeAttack();
 }
 
-if (Input.GetButton("Charged Attack") && isChargingAttack)
+if ((Input.GetButton("Charged Attack") || gamepadChargedAttack.IsPressed()) && isChargingAttack)
 {
     ChargeAttack();
 }
 
-if (Input.GetButtonUp("Charged Attack") && isChargingAttack)
+if ((Input.GetButtonUp("Charged Attack") || gamepadChargedAttack.WasReleasedThisFrame())
+    && !Input.GetButton("Charged Attack") && !gamepadChargedAttack.IsPressed()
+    && isChargingAttack)
 {
     StartCoroutine(ReleaseChargeAttack());
 }
+
+        if (activeGhostMovement != null)
+        {
+            float speedMultiplier = 1f;
+            if (isAttacking) speedMultiplier *= attackMoveSpeedMultiplier;
+            if (isChargingAttack) speedMultiplier *= chargeMoveSpeedMultiplier;
+            activeGhostMovement.SetMoveInput(moveInput);
+            activeGhostMovement.SetMovementSpeedMultiplier(speedMultiplier);
+
+            float direction = sr.flipX ? -1f : 1f;
+            Vector3 ghostScale = activeGhost.transform.localScale;
+            ghostScale.x = Mathf.Abs(ghostScale.x) * direction;
+            activeGhost.transform.localScale = ghostScale;
+        }
     }
 
     private void FixedUpdate()
@@ -371,12 +447,8 @@ if (isChargingAttack)
 
         sfxSource.PlayOneShot(jumpSound);
 
-        if (activeGhost != null)
-        {
-            PlayerGhost ghostScript = activeGhost.GetComponent<PlayerGhost>();
-            if (ghostScript != null)
-                ghostScript.TriggerJump();
-        }
+        if (activeGhostMovement != null)
+            activeGhostMovement.TriggerJump();
     }
 
     private IEnumerator Dash()
@@ -402,6 +474,11 @@ if (isChargingAttack)
     rb.linearVelocity = new Vector2(rb.linearVelocity.x, 0f);
 
     float dashDirection = moveInput != 0 ? moveInput : (sr.flipX ? -1f : 1f);
+    if (activeGhostMovement != null)
+    {
+        float ghostMultiplier = ghostDashMultiplier;
+        activeGhostMovement.StartDash(dashDirection, dashForce * ghostMultiplier, dashDuration);
+    }
     float elapsed = 0f;
 
     while (elapsed < dashDuration)
@@ -534,17 +611,27 @@ if (isChargingAttack)
         Vector3 spawnPosition = transform.position;
         activeGhost = Instantiate(ghostPrefab, spawnPosition, Quaternion.identity);
 
-        PlayerGhost ghostScript = activeGhost.GetComponent<PlayerGhost>();
+        activeGhostMovement = activeGhost.GetComponent<PlayerGhost>();
 
-        if (ghostScript != null)
+        if (activeGhostMovement != null)
         {
-            ghostScript.moveSpeed = moveSpeed * ghostMoveSpeedMultiplier;
-            ghostScript.jumpForce = jumpForce * ghostJumpMultiplier;
-            ghostScript.groundLayer = groundLayer;
-            ghostScript.groundCheckRadius = groundCheckRadius;
+            activeGhostMovement.moveSpeed = moveSpeed * ghostMoveSpeedMultiplier;
+            activeGhostMovement.jumpForce = jumpForce * ghostJumpMultiplier;
+            activeGhostMovement.groundLayer = groundLayer;
+            activeGhostMovement.groundCheckRadius = groundCheckRadius;
+            activeGhostMovement.acceleration = acceleration;
+            activeGhostMovement.deceleration = deceleration;
+            activeGhostMovement.velPower = velPower;
+            activeGhostMovement.airAccelerationMultiplier = airAccelerationMultiplier;
+            activeGhostMovement.airDecelerationMultiplier = airDecelerationMultiplier;
+            activeGhostMovement.lowJumpMultiplier = lowJumpMultiplier;
+            activeGhostMovement.minHoldTime = minHoldTime;
+            activeGhostMovement.fallMultiplier = fallMultiplier;
+            activeGhostMovement.InitializePhysics(rb,
+                isDashing ? normalGravityScale : rb.gravityScale,
+                rb.linearVelocity, groundCheck.position - transform.position);
+            activeGhostMovement.SetMoveInput(moveInput);
         }
-
-        StartCoroutine(SyncGhostWithPlayer(ghostScript));
 
         yield return new WaitForSeconds(ghostLifetime);
 
@@ -554,6 +641,7 @@ if (isChargingAttack)
             Destroy(activeGhost);
         }
 
+        activeGhostMovement = null;
         ghostActive = false;
         abilityInUse = false;
         anim.SetBool("SkillMode", false);
@@ -561,25 +649,6 @@ if (isChargingAttack)
 
         yield return new WaitForSeconds(ghostCooldown);
         canUseGhost = true;
-    }
-
-    private IEnumerator SyncGhostWithPlayer(PlayerGhost ghost)
-    {
-        while (ghost != null)
-        {
-            ghost.SetMoveInput(moveInput);
-
-            float direction = sr.flipX ? -1f : 1f;
-            ghost.transform.localScale = new Vector3(direction, 1f, 1f);
-
-            if (Input.GetKeyDown(KeyCode.E) && canDash)
-            {
-                float dashDir = moveInput != 0 ? moveInput : direction;
-                ghost.StartDash(dashDir, dashForce * ghostDashMultiplier, dashDuration);
-            }
-
-            yield return null;
-        }
     }
 
     private IEnumerator SpawnStaticGhostAndRewind()

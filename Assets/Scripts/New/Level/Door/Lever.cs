@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class Lever : MonoBehaviour
 {
@@ -6,13 +7,14 @@ public class Lever : MonoBehaviour
     [SerializeField] private string leverID;
     [SerializeField] private Animator animator;
 
-    // 🔥 TERAZ WIELE DRZWI
+    // Wiele drzwi.
     [SerializeField] private Door[] doors;
 
     private bool playerInRange = false;
     private bool used = false;
 
     private string saveKey;
+    private InputAction gamepadInteract;
 
     private void Awake()
     {
@@ -23,18 +25,40 @@ public class Lever : MonoBehaviour
 
         used = PlayerPrefs.GetInt(saveKey, 0) == 1;
 
-        // jeśli już użyta ustaw animację dźwigni
+        // Jeśli już użyta, ustaw animację dźwigni.
         if (used)
         {
             animator.SetBool("Used", true);
         }
     }
 
+    private void OnEnable()
+    {
+        if (gamepadInteract == null)
+        {
+            // Kółko (PlayStation), B (Xbox).
+            gamepadInteract = new InputAction("LeverInteract", InputActionType.Button,
+                "<Gamepad>/buttonEast");
+        }
+
+        gamepadInteract.Enable();
+    }
+
+    private void OnDisable()
+    {
+        gamepadInteract?.Disable();
+    }
+
+    private void OnDestroy()
+    {
+        gamepadInteract?.Dispose();
+    }
+
     private void Update()
     {
         if (playerInRange && !used)
         {
-            if (Input.GetButtonDown("Interact"))
+            if (Input.GetButtonDown("Interact") || gamepadInteract.WasPressedThisFrame())
             {
                 ActivateLever();
             }
@@ -54,7 +78,7 @@ public class Lever : MonoBehaviour
     // Animation Event
     public void OnLeverPulled()
     {
-        // otwieranie WSZYSTKICH drzwi
+        // Otwieranie wszystkich drzwi.
         foreach (Door door in doors)
         {
             if (door != null)
@@ -63,7 +87,7 @@ public class Lever : MonoBehaviour
             }
         }
 
-        //  ustawienie stanu użycia
+        // Ustawienie stanu użycia.
         animator.SetBool("Used", true);
     }
 

@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.DualShock;
 using System.Collections;
 
 public class MinimapToggle : MonoBehaviour
@@ -9,6 +11,31 @@ public class MinimapToggle : MonoBehaviour
 
     private bool isOpen = false;
     private bool isAnimating = false;
+    private InputAction gamepadMinimap;
+
+    private void OnEnable()
+    {
+        if (gamepadMinimap == null)
+        {
+            // Kliknięcie panelu dotykowego na padach PlayStation.
+            gamepadMinimap = new InputAction("Minimap", InputActionType.Button,
+                "<DualShockGamepad>/touchpadButton");
+            // View / Minus na pozostałych padach.
+            gamepadMinimap.AddBinding("<Gamepad>/select");
+        }
+
+        gamepadMinimap.Enable();
+    }
+
+    private void OnDisable()
+    {
+        gamepadMinimap?.Disable();
+    }
+
+    private void OnDestroy()
+    {
+        gamepadMinimap?.Dispose();
+    }
 
     private void Start()
     {
@@ -21,7 +48,16 @@ public class MinimapToggle : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetButtonDown("Minimap") && !isAnimating)
+        bool gamepadMapPressed = gamepadMinimap.WasPressedThisFrame();
+
+        // Na PlayStation Share/Create nie przełącza mapy.
+        if (gamepadMapPressed
+            && gamepadMinimap.activeControl.device is DualShockGamepad
+            && gamepadMinimap.activeControl.name != "touchpadButton")
+            gamepadMapPressed = false;
+
+        if ((Input.GetButtonDown("Minimap") || gamepadMapPressed)
+            && !isAnimating)
         {
             if (isOpen)
                 StartCoroutine(FadeOut());
