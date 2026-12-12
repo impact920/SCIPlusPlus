@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using System.Collections;
+using System.Collections.Generic;
 
 public class PlayerHealth : MonoBehaviour
 {
@@ -22,6 +23,13 @@ public class PlayerHealth : MonoBehaviour
     public int attackDamage = 20;
     public float knockbackForce = 5f;
     public float Reach = 5f;
+
+    [Header("Down Attack Hitbox")]
+    [Tooltip("Maksymalny zasięg ataku w dół od stóp gracza, w jednostkach Unity.")]
+    [Min(0.01f)] public float downAttackRange = 1f;
+    [Min(0.01f)] public float downAttackWidth = 1f;
+    [Min(0f)] public float downAttackOverlap = 0.2f;
+    private readonly HashSet<EnemyHealth> downAttackHitEnemies = new HashSet<EnemyHealth>();
 
     private AudioSource audioSource;
     private SpriteRenderer spriteRenderer;
@@ -77,6 +85,13 @@ public class PlayerHealth : MonoBehaviour
 
     public void DealDamage()
 {
+    if (isDead) return;
+    if (playerMovement != null && playerMovement.IsDownAttacking())
+    {
+        DealDownAttackDamage();
+        return;
+    }
+
     CameraShake.Instance?.ShakeFromDamage(attackDamage);
 
     Vector2 attackDirection = playerMovement != null
@@ -125,6 +140,67 @@ public class PlayerHealth : MonoBehaviour
         playerMovement.BounceAfterDownAttack();
 }
 
+
+    public void BeginDownAttack()
+    {
+        downAttackHitEnemies.Clear();
+        DealDownAttackDamage();
+    }
+
+    private void FixedUpdate()
+    {
+        if (!isDead && playerMovement != null && playerMovement.IsDownAttacking())
+            DealDownAttackDamage();
+    }
+
+    private void GetDownAttackBox(out Vector2 center, out Vector2 size)
+    {
+        PlayerMovement movement = playerMovement != null
+            ? playerMovement : GetComponent<PlayerMovement>();
+        Bounds bounds = movement != null
+            ? movement.GetPlayerBodyBounds() : new Bounds(transform.position, Vector3.one);
+        float reach = Mathf.Max(0.01f, Reach);
+        float attackRange = Mathf.Max(0.01f, downAttackRange);
+        float overlap = Mathf.Max(0f, downAttackOverlap);
+        size = new Vector2(Mathf.Max(downAttackWidth, bounds.size.x), reach + overlap);
+        center = new Vector2(bounds.center.x, bounds.min.y + (overlap - reach) / 2f);
+        size = new Vector2(Mathf.Max(downAttackWidth, bounds.size.x), attackRange + overlap);
+        center = new Vector2(bounds.center.x, bounds.min.y + (overlap - attackRange) / 2f);
+    }
+
+    private void DealDownAttackDamage()
+    {
+        if (isDead || playerMovement == null || !playerMovement.IsDownAttacking())
+            return;
+
+        GetDownAttackBox(out Vector2 center, out Vector2 size);
+        Collider2D[] hits = Physics2D.OverlapBoxAll(center, size, 0f);
+        bool hitEnemy = false;
+
+        foreach (Collider2D hit in hits)
+        {
+            if (hit.attachedRigidbody == rb) continue;
+
+            // Hurtbox może być na dziecku, a EnemyHealth na głównym obiekcie.
+            EnemyHealth enemy = hit.GetComponentInParent<EnemyHealth>();
+            if (enemy == null || !downAttackHitEnemies.Add(enemy)) continue;
+
+            Rigidbody2D enemyRb = enemy.GetComponent<Rigidbody2D>();
+            enemy.TakeDamage(attackDamage);
+            hitEnemy = true;
+
+            if (enemyRb != null)
+                enemyRb.AddForce(Vector2.down * knockbackForce, ForceMode2D.Impulse);
+        }
+
+        if (hitEnemy)
+        {
+            CameraShake.Instance?.ShakeFromDamage(attackDamage);
+            // Sprawdzamy trafienie collidera, bez wymagania, by pivot wroga
+            // znajdował się poniżej środka gracza.
+            playerMovement.BounceAfterDownAttack();
+        }
+    }
 
     public void TakeDamage(int damage)
 {
@@ -252,7 +328,15 @@ public class PlayerHealth : MonoBehaviour
         ? new Vector2(1f, Reach)
         : new Vector2(Reach, 1f);
 
-    Gizmos.DrawWireCube(capsuleCenter, capsuleSize);
+    if (Application.isPlaying && movement != null && movement.IsDownAttacking())
+    {
+        GetDownAttackBox(out Vector2 downCenter, out Vector2 downSize);
+        Gizmos.DrawWireCube(downCenter, downSize);
+    }
+    else
+    {
+        Gizmos.DrawWireCube(capsuleCenter, capsuleSize);
+    }
 }
 
 void LoseCurrencyOnDeath()

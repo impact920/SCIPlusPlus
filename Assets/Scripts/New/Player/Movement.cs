@@ -32,6 +32,8 @@ public class PlayerMovement : MonoBehaviour
     public LayerMask groundLayer;
 
     private Rigidbody2D rb;
+    private Collider2D bodyCollider;
+    private PlayerHealth playerHealth;
     private float moveInput;
     private bool isGrounded;
     private bool wasGrounded;
@@ -202,6 +204,15 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
     {
         rb = GetComponent<Rigidbody2D>();
         normalGravityScale = rb.gravityScale;
+        playerHealth = GetComponent<PlayerHealth>();
+        foreach (Collider2D collider in GetComponentsInChildren<Collider2D>())
+        {
+            if (!collider.isTrigger && collider.attachedRigidbody == rb)
+            {
+                bodyCollider = collider;
+                break;
+            }
+        }
         anim = GetComponent<Animator>();
         sr = GetComponent<SpriteRenderer>();
 
@@ -319,20 +330,13 @@ private List<EnemyHealth> hitEnemiesDuringCharge = new List<EnemyHealth>();
         anim.SetBool("IsDashing", isDashing);
 
         // Atak
-        if (Input.GetMouseButtonDown(0) || Input.GetButtonDown("Attack")
+        bool mouseAttackPressed = Mouse.current != null
+            && Mouse.current.leftButton.wasPressedThisFrame;
+        if (mouseAttackPressed || Input.GetButtonDown("Attack")
             || gamepadAttack.WasPressedThisFrame())
         {
             attackBufferCounter = attackBufferTime;
-            bufferedAttackDirection = Vector2.right * (sr.flipX ? -1f : 1f);
-
-            // Ataki pionowe są dostępne podczas skoku i spadania.
-            if (!isGrounded)
-            {
-                if (Input.GetKey(KeyCode.W) || gamepadMoveInput.y > 0.5f)
-                    bufferedAttackDirection = Vector2.up;
-                else if (Input.GetKey(KeyCode.S) || gamepadMoveInput.y < -0.5f)
-                    bufferedAttackDirection = Vector2.down;
-            }
+            bufferedAttackDirection = ReadAttackDirection();
         }
 
         // zmniejszanie bufora
@@ -524,6 +528,55 @@ if (isChargingAttack)
         return isDashing;
     }
 
+    private bool IsInAirForAttack()
+    {
+        // Od razu po skoku gracz jest w powietrzu, nawet gdy szeroki
+        // groundCheck nadal nachodzi na ziemię lub przeciwnika.
+        if (jumpPerformed && rb.linearVelocity.y > 0.05f)
+            return true;
+
+        if (bodyCollider == null)
+            return !isGrounded;
+
+        // Sprawdzaj rzeczywiste podparcie tuż pod stopami, zamiast dużego koła.
+        Bounds bounds = bodyCollider.bounds;
+        Vector2 feet = new Vector2(bounds.center.x, bounds.min.y - 0.01f);
+        Vector2 checkSize = new Vector2(Mathf.Max(0.01f, bounds.size.x * 0.8f), 0.02f);
+        Collider2D[] supports = Physics2D.OverlapBoxAll(feet, checkSize, 0f, groundLayer);
+        foreach (Collider2D support in supports)
+        {
+            if (support.isTrigger || support.attachedRigidbody == rb)
+                continue;
+            // Przeciwnik pod graczem nie może blokować pogo.
+            if (support.GetComponentInParent<EnemyHealth>() != null)
+                continue;
+            return false;
+        }
+
+        return true;
+    }
+
+    private Vector2 ReadAttackDirection()
+    {
+        Vector2 direction = Vector2.right * (sr.flipX ? -1f : 1f);
+        if (!IsInAirForAttack()) return direction;
+
+        Keyboard keyboard = Keyboard.current;
+
+        // Klawiatura ma pierwszeństwo przed wychyleniem podłączonego pada.
+        if (keyboard != null && keyboard.sKey.isPressed)
+            return Vector2.down;
+        if (keyboard != null && keyboard.wKey.isPressed)
+            return Vector2.up;
+
+        if (gamepadMoveInput.y < -0.5f)
+            return Vector2.down;
+        if (gamepadMoveInput.y > 0.5f)
+            return Vector2.up;
+
+        return direction;
+    }
+
     private void StartRandomAttack()
 {
     if (isChargingAttack)
@@ -543,7 +596,7 @@ if (isChargingAttack)
     currentAttackDirection = bufferedAttackDirection;
 
     // Jeśli gracz wylądował podczas oczekiwania w buforze, atakuje w bok.
-    if (isGrounded || currentAttackDirection == Vector2.zero)
+    if (!IsInAirForAttack() || currentAttackDirection == Vector2.zero)
         currentAttackDirection = Vector2.right * attackFacingDirection;
     else if (currentAttackDirection.x != 0f)
         attackFacingDirection = currentAttackDirection.x;
@@ -556,6 +609,9 @@ if (isChargingAttack)
     {
         anim.SetTrigger("AttackDown");
         sfxSource.PlayOneShot(attackSound1);
+        // Trafienie dostępne od początku zamachu, także podczas małego skoku.
+        if (playerHealth != null)
+            playerHealth.BeginDownAttack();
         return;
     }
 
@@ -580,6 +636,18 @@ if (isChargingAttack)
     }
 }
 
+    public bool IsDownAttacking()
+    {
+        return isAttacking && currentAttackDirection.y < 0f;
+    }
+
+    public Bounds GetPlayerBodyBounds()
+    {
+        return bodyCollider != null
+            ? bodyCollider.bounds
+            : new Bounds(transform.position, Vector3.one);
+    }
+
     public Vector2 GetAttackDirection()
     {
         if (isAttacking)
@@ -591,7 +659,7 @@ if (isChargingAttack)
     public void BounceAfterDownAttack()
     {
         if (!isAttacking || currentAttackDirection.y >= 0f
-            || isGrounded || isDashing || hasBouncedDuringAttack || rb == null)
+            || rb == null || isDashing || hasBouncedDuringAttack)
             return;
 
         hasBouncedDuringAttack = true;
