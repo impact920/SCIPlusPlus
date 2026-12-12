@@ -533,6 +533,7 @@ if (isChargingAttack)
     anim.ResetTrigger("Attack1");
     anim.ResetTrigger("Attack2");
     anim.ResetTrigger("Attack3");
+    anim.ResetTrigger("AttackDown");
 
     if (isAttacking) return;
 
@@ -546,6 +547,17 @@ if (isChargingAttack)
         currentAttackDirection = Vector2.right * attackFacingDirection;
     else if (currentAttackDirection.x != 0f)
         attackFacingDirection = currentAttackDirection.x;
+
+    // Osobny warunek dla przejść Animatora: blokuje wybór ataku w bok.
+    anim.SetBool("IsAttackingDown", currentAttackDirection.y < 0f);
+
+    // Atak w dół ma własną animację zamiast losowego ataku w bok.
+    if (currentAttackDirection.y < 0f)
+    {
+        anim.SetTrigger("AttackDown");
+        sfxSource.PlayOneShot(attackSound1);
+        return;
+    }
 
     int randomAttack = Random.Range(1, 3);
 
@@ -598,6 +610,7 @@ if (isChargingAttack)
     public void OnAttackEnd()
     {
         isAttacking = false;
+        anim.SetBool("IsAttackingDown", false);
     }
 
     private IEnumerator SpawnGhost()
